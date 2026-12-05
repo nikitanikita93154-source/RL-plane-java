@@ -73,7 +73,7 @@ class RemoteControl{
         return array;
     }
     // на передачу
-    void SendJson(Plane plane1,Plane plane2, Bullet[] bullets1, Bullet[] bullets2, Wall wall)  throws Exception{
+    void SendJson(Plane plane1,Plane plane2, Bullet[] bullets1, Bullet[] bullets2, Wall wall,boolean gameover, int tick)  throws Exception{
         JsonObject json = new JsonObject();
 	    
         json.add("plane1", planeToJson(plane1));
@@ -85,6 +85,8 @@ class RemoteControl{
         wallJson.addProperty("x2", wall.x1);
         wallJson.addProperty("y", wall.x1);
         json.add("wall", wallJson);
+        json.addProperty("isgameover", gameover);
+        json.addProperty("tick", tick);
         output.println(json.toString());
     }
     void close() throws Exception{
@@ -280,12 +282,12 @@ public class GamePlane {
 
                 System.out.print("\033[2J");
                 System.out.flush();
-                int tick = 0;
+                
 				boolean left = true;
                 while(true){
+                    reciveThrd.remote.SendJson(game.plane1, game.plane2, game.bullets1, game.bullets2, game.wall, game.isGameOver(),game.tick);
                     if (game.isGameOver()){
                         game.reset();
-
                     }
                     int key = reader.read(10);
                     String action = reciveThrd.pollString();
@@ -319,7 +321,7 @@ public class GamePlane {
                      //обработка массива патронов 1
                     for (int i = 0; i < game.bullets1.length; i++) {
                         if (game.bullets1[i] != null) {
-                            if(tick%10 == 0){
+                            if(game.tick%10 == 0){
 								game.bullets1[i].moveUp();
 								//Проверка на выход за пределы поля
 								if (game.bullets1[i].y < 0) {
@@ -343,7 +345,7 @@ public class GamePlane {
                     //обработка массива патронов 2
                     for (int i = 0; i < game.bullets2.length; i++) {
                         if (game.bullets2[i] != null) {
-                            if(tick%10 == 0){
+                            if(game.tick%10 == 0){
                             game.bullets2[i].moveDown();
 							//Проверка на выход за пределы поля
 							if (game.bullets2[i].y > 9) {
@@ -365,8 +367,7 @@ public class GamePlane {
 
 
 					//движение стены
-                    if(tick % 20 == 0){
-                        reciveThrd.remote.SendJson(game.plane1, game.plane2, game.bullets1, game.bullets2, game.wall);
+                    if(game.tick % 20 == 0){
                         if(left == true){
                             if (game.wall.x2 > 0){
                                 game.wall.moveLeft();
@@ -384,7 +385,7 @@ public class GamePlane {
 
 					printField(game.plane1,game.plane2,game.bullets1,game.bullets2, game.wall);
                     
-                    tick++;
+                    game.tick++;
                 }
             } finally {
                 terminal.setAttributes(original);
