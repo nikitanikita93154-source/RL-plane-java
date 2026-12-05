@@ -1,0 +1,23 @@
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# Java
+*.class
+target/
+build/
+out/
+
+# IDE
+.idea/
+.vscode/
+*.iml
+
+# ML
+*.zip
+logs/
+
+# Secrets
+.env
