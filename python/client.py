@@ -33,7 +33,7 @@ client = JavaClient()
 
 try:
     while True:
-        state = client.receive()
+        
 
         print("\033[H\033[J", end="")
         print(client.receive())

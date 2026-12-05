@@ -16,7 +16,23 @@ import java.io.PrintWriter;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 
+import java.util.Random;
 
+class RandomBot {
+
+    Random random = new Random();
+
+    String[] actions = {
+        "nothing",
+        "left",
+        "right",
+        "up"
+    };
+
+    String getAction() {
+        return actions[random.nextInt(actions.length)];
+    }
+}
 
 class RemoteControl{
     ServerSocket server;
@@ -65,7 +81,7 @@ class RemoteControl{
         } else {
             item.addProperty("x", 0);
             item.addProperty("y", 0);
-            item.addProperty("health", false);
+            item.addProperty("active", false);
         }
 
         array.add(item);
@@ -82,8 +98,8 @@ class RemoteControl{
         json.add("bullets2", bulletToJson(bullets2));
         JsonObject wallJson = new JsonObject();
         wallJson.addProperty("x1", wall.x1);
-        wallJson.addProperty("x2", wall.x1);
-        wallJson.addProperty("y", wall.x1);
+        wallJson.addProperty("x2", wall.x2);
+        wallJson.addProperty("y", wall.y);
         json.add("wall", wallJson);
         json.addProperty("isgameover", gameover);
         json.addProperty("tick", tick);
@@ -264,6 +280,96 @@ class GameWorld {
     boolean isGameOver() {
         return plane1.health <= 0 || plane2.health <= 0;
     }
+    void applyAction(Plane plane, Bullet[] bullets, String action) {
+
+        if ("left".equals(action)) {
+            plane.moveLeft();
+
+        } else if ("right".equals(action)) {
+            plane.moveRight();
+
+        } else if ("up".equals(action)) {
+            for (int i = 0; i < bullets.length; i++) {
+                if (bullets[i] == null) {
+                    bullets[i] = plane.fire();
+                    break;
+                }
+            }
+        }
+    }
+    void updateWall() {
+        if (tick % 20 == 0) {
+            if (left) {
+                if (wall.x2 > 0) {
+                    wall.moveLeft();
+                } else {
+                    left = false;
+                }
+            } else {
+                if (wall.x1 < 9) {
+                    wall.moveRight();
+                } else {
+                    left = true;
+                }
+            }
+        }
+    }
+    void updateBullets() {
+    //обработка массива патронов 1
+        for (int i = 0; i < bullets1.length; i++) {
+            if (bullets1[i] != null) {
+                if(tick%10 == 0){
+					bullets1[i].moveUp();
+					//Проверка на выход за пределы поля
+					if (bullets1[i].y < 0) {
+                        bullets1[i] = null;
+					}
+					//Урон по врагу
+					if (bullets1[i] != null && bullets1[i].hitsPlane(plane2)){
+                    plane2.health -= 10;
+                    bullets1[i] = null;
+                    }
+                    //Попадание в стену
+                    if (bullets1[i] != null && bullets1[i].hitsWall(wall)){
+                    bullets1[i] = null;
+                    }   
+                }
+			}
+        }
+
+
+                     
+        //обработка массива патронов 2
+        for (int i = 0; i < bullets2.length; i++) {
+            if (bullets2[i] != null) {
+                if(tick%10 == 0){
+                    bullets2[i].moveDown();
+				//Проверка на выход за пределы поля
+				if (bullets2[i].y > 9) {
+                    bullets2[i] = null;
+							}
+                //Урон по врагу
+				if (bullets2[i] != null && bullets2[i].hitsPlane(plane1)){
+                   plane1.health -= 10;
+                   bullets2[i] = null;}
+				}
+                //Попадание в стену
+                if (bullets2[i] != null && bullets2[i].hitsWall(wall)){
+                    bullets2[i] = null;
+                }                        
+            }
+        }
+    }
+    void step(String action1, String action2) {
+
+    applyAction(plane1, bullets1, action1);
+    applyAction(plane2, bullets2, action2);
+
+    updateBullets();
+    updateWall();
+
+    tick++;
+    }
 }
 public class GamePlane {
     public static void main(String[] args) throws Exception {
@@ -282,110 +388,23 @@ public class GamePlane {
 
                 System.out.print("\033[2J");
                 System.out.flush();
-                
-				boolean left = true;
                 while(true){
                     reciveThrd.remote.SendJson(game.plane1, game.plane2, game.bullets1, game.bullets2, game.wall, game.isGameOver(),game.tick);
                     if (game.isGameOver()){
                         game.reset();
                     }
-                    int key = reader.read(10);
-                    String action = reciveThrd.pollString();
                 //Управление самолетами
-                    if (key == 'a') {
-                        game.plane1.moveLeft();
-                    } else if (key == 'd') {
-                        game.plane1.moveRight();
-                    } else if (key == 'q') {
-                        reciveThrd.remote.close();
-                        break;
-                    }else  if (key == 'w'){
-                        for (int i = 0; i < game.bullets1.length; i++) {
-                            if (game.bullets1[i] == null) {
-                                game.bullets1[i] = game.plane1.fire();
-                                break;
-                            }
-                        }
-                    }else if ("left".equals(action)){
-                        game.plane2.moveLeft();
-                    }else if ("right".equals(action)) {
-                        game.plane2.moveRight();
-                    }else  if ("up".equals(action) ){
-                       for (int i = 0; i < game.bullets2.length; i++) {
-                       if (game.bullets2[i] == null) {
-                           game.bullets2[i] = game.plane2.fire();
-                            break;
-							}
-						}
-					}
-                     //обработка массива патронов 1
-                    for (int i = 0; i < game.bullets1.length; i++) {
-                        if (game.bullets1[i] != null) {
-                            if(game.tick%10 == 0){
-								game.bullets1[i].moveUp();
-								//Проверка на выход за пределы поля
-								if (game.bullets1[i].y < 0) {
-                                game.bullets1[i] = null;
-								}
-								//Урон по врагу
-								if (game.bullets1[i] != null && game.bullets1[i].hitsPlane(game.plane2)){
-                                game.plane2.health -= 10;
-                                game.bullets1[i] = null;
-                                }
-                                //Попадание в стену
-                                if (game.bullets1[i] != null && game.bullets1[i].hitsWall(game.wall)){
-                                game.bullets1[i] = null;
-                                }   
-                            }
-						}
-                    }
+                    String action1 = null;
+                    String action2 = reciveThrd.pollString();
+                    int key = reader.read(10);
+                    if (key == 'a') action1 = "left";
+                    if (key == 'd') action1 = "right";
+                    if (key == 'w') action1 = "up";
+                    if (key == 'q') break;
 
-
-                     
-                    //обработка массива патронов 2
-                    for (int i = 0; i < game.bullets2.length; i++) {
-                        if (game.bullets2[i] != null) {
-                            if(game.tick%10 == 0){
-                            game.bullets2[i].moveDown();
-							//Проверка на выход за пределы поля
-							if (game.bullets2[i].y > 9) {
-                                game.bullets2[i] = null;
-								}
-							//Урон по врагу
-							if (game.bullets2[i] != null && game.bullets2[i].hitsPlane(game.plane1)){
-                                game.plane1.health -= 10;
-                                game.bullets2[i] = null;}
-							}
-                            //Попадание в стену
-                            if (game.bullets2[i] != null && game.bullets2[i].hitsWall(game.wall)){
-                                game.bullets2[i] = null;
-                            }                        
-                        }
-                    }
-
-
-
-
-					//движение стены
-                    if(game.tick % 20 == 0){
-                        if(left == true){
-                            if (game.wall.x2 > 0){
-                                game.wall.moveLeft();
-                            }else{
-                                left = false;
-                            }
-                        }else{
-                            if (game.wall.x1 < 9){
-                                game.wall.moveRight();
-                            }else{
-                                left=true;
-                            }
-                        }
-                    }
+                    game.step(action1, action2);
 
 					printField(game.plane1,game.plane2,game.bullets1,game.bullets2, game.wall);
-                    
-                    game.tick++;
                 }
             } finally {
                 terminal.setAttributes(original);
