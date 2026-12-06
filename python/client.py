@@ -36,6 +36,7 @@ try:
         
 
         print("\033[H\033[J", end="")
+        client.send({"action":"up"})
         print(client.receive())
 
 finally:
