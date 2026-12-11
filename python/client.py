@@ -29,15 +29,3 @@ class JavaClient:
         self.socket.close()
 
 
-client = JavaClient()
-
-try:
-    while True:
-        
-
-        print("\033[H\033[J", end="")
-        client.send({"action":"up"})
-        print(client.receive())
-
-finally:
-    client.close()

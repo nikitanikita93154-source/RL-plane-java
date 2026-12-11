@@ -52,11 +52,10 @@ class RemoteControl{
     }
     
  
-    // на прием
-    String ReceiveJson() throws  Exception{
+    JsonObject ReceiveJson() throws Exception {
         String message = input.readLine();
-        JsonObject json = JsonParser.parseString(message).getAsJsonObject();
-        return json.get("action").getAsString();
+        if (message == null) return null;
+        return JsonParser.parseString(message).getAsJsonObject();
     }
     JsonObject planeToJson(Plane plane){
         JsonObject json = new JsonObject();
@@ -127,8 +126,11 @@ class Plane{
     void printStatus(){
         System.out.println("Патроны "+ ammo + " Имя "+ name + " Координаты " + x + " " + y);
     }
-    Bullet fire() {
-        if(ammo>0){
+    int nextFireTick;
+
+    Bullet fire(int tick) {
+        if (ammo > 0 && tick >= nextFireTick) {
+            nextFireTick = tick + GameWorld.BULLET_STEP_TICKS;
             ammo--;
             return new Bullet(this.x, this.y, 10);
         }
@@ -216,7 +218,7 @@ class Wall{
 }
 class ReceiveThrd implements Runnable{
     RemoteControl remote;
-    BlockingQueue<String> commands = new LinkedBlockingQueue<>();
+    BlockingQueue<JsonObject> commands = new LinkedBlockingQueue<>();
     Thread thrd;
 
 
@@ -226,28 +228,38 @@ class ReceiveThrd implements Runnable{
     }
     public void run(){
         try{
-            String action;
+            JsonObject action;
             while((action=remote.ReceiveJson())!=null){
                 commands.offer(action);
             }
             
         }
         catch(Exception exc){
+            System.err.println("Ошибка соединения: " + exc.getMessage());
+        } finally {
+            JsonObject exit = new JsonObject();
+            exit.addProperty("action", "exit");
+            commands.offer(exit);
         }
     }
     public static ReceiveThrd CreateAndStart(int port, String name) throws Exception{
-        RemoteControl remote = new RemoteControl(5000);
-        ReceiveThrd receiveThrd = new ReceiveThrd(remote, "Python");
+        RemoteControl remote = new RemoteControl(port);
+        ReceiveThrd receiveThrd = new ReceiveThrd(remote, name);
         receiveThrd.thrd.start();
         return receiveThrd;
     }
 
-    String pollString(){
-        return commands.poll();
+    JsonObject takeJson() throws InterruptedException {
+        return commands.take();
     }
-
+    String pollString() throws InterruptedException {
+        JsonObject command = commands.poll();
+        return command == null ? null : command.get("action").getAsString();
+    }
 }
 class GameWorld {
+    static final int BULLET_STEP_TICKS = 10;
+    private final Random random = new Random();
 
     Plane plane1;
     Plane plane2;
@@ -265,8 +277,8 @@ class GameWorld {
     }
 
     void reset() {
-        plane1 = new Plane("Первый", 10000, 4, 9, 100);
-        plane2 = new Plane("Второй", 10000, 3, 0, 100);
+        plane1 = new Plane("Первый", 10000, random.nextInt(10), 9, 10);
+        plane2 = new Plane("Второй", 10000, 9, 0, 100);
 
         bullets1 = new Bullet[5];
         bullets2 = new Bullet[5];
@@ -276,6 +288,7 @@ class GameWorld {
         tick = 0;
         left = true;
     }
+    
 
     boolean isGameOver() {
         return plane1.health <= 0 || plane2.health <= 0;
@@ -291,7 +304,7 @@ class GameWorld {
         } else if ("up".equals(action)) {
             for (int i = 0; i < bullets.length; i++) {
                 if (bullets[i] == null) {
-                    bullets[i] = plane.fire();
+                    bullets[i] = plane.fire(tick);
                     break;
                 }
             }
@@ -318,7 +331,7 @@ class GameWorld {
     //обработка массива патронов 1
         for (int i = 0; i < bullets1.length; i++) {
             if (bullets1[i] != null) {
-                if(tick%10 == 0){
+                if (tick % BULLET_STEP_TICKS == 0) {
 					bullets1[i].moveUp();
 					//Проверка на выход за пределы поля
 					if (bullets1[i].y < 0) {
@@ -342,7 +355,7 @@ class GameWorld {
         //обработка массива патронов 2
         for (int i = 0; i < bullets2.length; i++) {
             if (bullets2[i] != null) {
-                if(tick%10 == 0){
+                if (tick % BULLET_STEP_TICKS == 0) {
                     bullets2[i].moveDown();
 				//Проверка на выход за пределы поля
 				if (bullets2[i].y > 9) {
@@ -362,56 +375,90 @@ class GameWorld {
     }
     void step(String action1, String action2) {
 
-    applyAction(plane1, bullets1, action1);
-    applyAction(plane2, bullets2, action2);
+        applyAction(plane1, bullets1, action1);
+        applyAction(plane2, bullets2, action2);
 
-    updateBullets();
-    updateWall();
+        updateBullets();
+        updateWall();
 
     tick++;
     }
 }
 public class GamePlane {
     public static void main(String[] args) throws Exception {
+        ReceiveThrd receiver = ReceiveThrd.CreateAndStart(5000, "python");
+        try {
+            test(receiver, new GameWorld());
+        } finally {
+            receiver.remote.close();
+        }
+    }
+
+    static void test(ReceiveThrd receiver, GameWorld game) throws Exception {
+        while (true) {
+            JsonObject command = receiver.takeJson();
+            String action = command.get("action").getAsString();
+            if ("exit".equals(action)) break;
+            if ("reset".equals(action)) {
+                game.reset();
+            } else if (!game.isGameOver()) {
+                System.out.println(action);
+                game.step("nothing", action);
+            }
+            receiver.remote.SendJson(game.plane1, game.plane2, game.bullets1, game.bullets2,
+                    game.wall, game.isGameOver(), game.tick);
+        }
+    }
+
+    static void play(GameWorld game, ReceiveThrd reciveThrd) throws Exception{
         try (Terminal terminal = TerminalBuilder.builder()
                 .system(true)
                 .build()) {
 
             Attributes original = terminal.enterRawMode();
             try {
-                ReceiveThrd reciveThrd = ReceiveThrd.CreateAndStart(5000, "python");
                 NonBlockingReader reader = terminal.reader();
-                
-
-                GameWorld game = new GameWorld();
-
-
-                System.out.print("\033[2J");
-                System.out.flush();
-                while(true){
-                    reciveThrd.remote.SendJson(game.plane1, game.plane2, game.bullets1, game.bullets2, game.wall, game.isGameOver(),game.tick);
-                    if (game.isGameOver()){
-                        game.reset();
+                while (true) {
+                    String action = reciveThrd.pollString();
+                    if ("exit".equals(action)) break;
+                    if("reset".equals(action) || game.isGameOver()){
+                            game.reset();
+                    }else if(!game.isGameOver()){
+                            //Управление самолетами
+                            String action1 = "";
+                            String action2 = action;
+                            int key = reader.read(10);
+                            if (key == 'a') action1 = "left";
+                            if (key == 'd') action1 = "right";
+                            if (key == 'w') action1 = "up";
+                            if (key == 'q') break;
+                            game.step(action1, action2);
                     }
-                //Управление самолетами
-                    String action1 = null;
-                    String action2 = reciveThrd.pollString();
-                    int key = reader.read(10);
-                    if (key == 'a') action1 = "left";
-                    if (key == 'd') action1 = "right";
-                    if (key == 'w') action1 = "up";
-                    if (key == 'q') break;
-
-                    game.step(action1, action2);
-
-					printField(game.plane1,game.plane2,game.bullets1,game.bullets2, game.wall);
+                    reciveThrd.remote.SendJson(game.plane1, game.plane2, game.bullets1, game.bullets2, game.wall, game.isGameOver(),game.tick);
+                    printField(game.plane1,game.plane2,game.bullets1,game.bullets2, game.wall);
                 }
-            } finally {
+                reciveThrd.remote.close();
+            }finally {
                 terminal.setAttributes(original);
             }
         }
     }
+    static void selfPlay(GameWorld game, ReceiveThrd receiveThrd)throws Exception{
+        while (true) {
+            JsonObject command = receiveThrd.takeJson();
+            String action1 = command.get("action1").getAsString();
+            String action2 = command.get("action2").getAsString();
+                if ("exit".equals(action1)) break;
+                if ("reset".equals(action1)) {
+                    game.reset();
+                } else if (!game.isGameOver()) {
+                    game.step(action1, action2);
+                }
+                receiveThrd.remote.SendJson(game.plane1, game.plane2, game.bullets1, game.bullets2, game.wall, game.isGameOver(),game.tick);
+        }
+        receiveThrd.remote.close();
 
+    }
     static void printField(Plane plane, Plane plane1, Bullet[] bullets,Bullet[] bullets2, Wall wall){
         int x,y;
         StringBuilder frame = new StringBuilder();
@@ -420,9 +467,9 @@ public class GamePlane {
         frame.append("+------------------------------+");
         frame.append("                     Счет       ");
 		frame.append("Первый: ");
-        frame.append(plane1.health);
+        frame.append(plane.health);
 		frame.append("                     Второй: ");
-		frame.append(plane.health);
+		frame.append(plane1.health);
         frame.append("\n");
         for(y=0;y < 10;y++){
             frame.append("|");
@@ -445,27 +492,14 @@ public class GamePlane {
                         break;
                     }
                 }
-                boolean hasTarget = false;
-
-                // for (int i = 0; i < targets.length; i++) {
-                //     if (targets[i] != null
-                //             && !targets[i].isDestroyed()
-                //             && targets[i].x == x
-                //             && targets[i].y == y) {
-                //         hasTarget = true;
-                //         break;
-                //     }
-                // }
                 if (x == plane.x && y == plane.y) {
                     frame.append("/A\\");
-                } else if (hasTarget) {
-                    frame.append("<V>");
+                } else if (x == plane1.x && y == plane1.y){
+                    frame.append("\\V/");
                 } else if (hasBullet) {
                     frame.append(" ^ ");
                 } else if (hasBullet2) {
                     frame.append(" v ");
-                } else if (x == plane1.x && y == plane1.y){
-                    frame.append("\\V/");
                 } else if (y == wall.y && x >= wall.x1 && x <= wall.x2) {
 					frame.append("---");
 				}else {frame.append(" . ");}

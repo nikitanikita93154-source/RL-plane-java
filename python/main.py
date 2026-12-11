@@ -1,7 +1,7 @@
 from stable_baselines3 import PPO
-from  Gymfirst import LineWorld
+from Gymfirst import PlaneGame
 
-env = LineWorld()
+env = PlaneGame()
 
 model = PPO(
     policy="MlpPolicy",
@@ -11,8 +11,9 @@ model = PPO(
     device="cpu"
 )
 
-model.learn(total_timesteps=20_000)
+for i in range(5):
+    model.learn(total_timesteps=50_000)
 
-model.save("line_world_model")
+    model.save(f"line_world_model_{i}")
 
 env.close()

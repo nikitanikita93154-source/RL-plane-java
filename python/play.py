@@ -1,31 +1,19 @@
+from pathlib import Path
+
 from stable_baselines3 import PPO
-from Gymfirst import LineWorld
+from Gymfirst import PlaneGame
 
-env = LineWorld()
+env = PlaneGame()
 
-model = PPO.load("line_world_model", device="cpu")
+try:
+    model = PPO.load(Path(__file__).with_name("line_world_model.zip"), device="cpu")
+    obs, _ = env.reset()
+    while True:
+        action, _ = model.predict(obs, deterministic=True)
+        obs, reward, terminated, truncated, _ = env.step(int(action))
+        print(f"Действие: {int(action)}, награда: {reward:.1f}")
 
-obs, info = env.reset()
-done = False
-total_reward = 0
-
-while not done:
-
-    action, _ = model.predict(
-        obs,
-        deterministic=True
-    )
-
-    obs, reward, terminated, truncated, info = env.step(
-        int(action)
-    )
-
-    total_reward += reward
-
-    print(f"Action: {action}, Position: {obs}, Reward: {reward}")
-
-    done = terminated or truncated
-
-print("Total reward:", total_reward)
-
-env.close()
+        if terminated or truncated:
+            break
+finally:
+    env.close()
