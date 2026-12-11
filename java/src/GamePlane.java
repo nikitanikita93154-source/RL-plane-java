@@ -445,7 +445,17 @@ public class GamePlane {
     }
     static void selfPlay(GameWorld game, ReceiveThrd receiveThrd)throws Exception{
         while (true) {
+            
             JsonObject command = receiveThrd.takeJson();
+            if (command.has("action")) {
+                String action = command.get("action").getAsString();
+
+                if ("exit".equals(action)) break;
+
+                if ("reset".equals(action)) {
+                    game.reset();
+                }
+            }
             String action1 = command.get("action1").getAsString();
             String action2 = command.get("action2").getAsString();
                 if ("exit".equals(action1)) break;
